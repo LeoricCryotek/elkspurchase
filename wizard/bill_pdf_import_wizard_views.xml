@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ============================================================
+         Bill PDF Import Wizard — form view
+         ============================================================ -->
+    <record id="view_elks_bill_pdf_wizard_form" model="ir.ui.view">
+        <field name="name">elks.bill.pdf.wizard.form</field>
+        <field name="model">elks.bill.pdf.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Import Vendor Bill PDF">
+
+                <!-- Step 1: upload -->
+                <sheet invisible="state != 'upload'">
+                    <div class="alert alert-info" role="alert">
+                        <strong>Upload a vendor bill PDF</strong> — the
+                        extractor will recognize the layout, pull out the
+                        invoice number, date, total, and line items, and
+                        pre-fill a draft Requisition for your review.
+                        <br/>
+                        Currently supported: City of Lewiston utility bills.
+                        Other vendors fall through to a manual entry.
+                    </div>
+                    <group>
+                        <field name="pdf_file" filename="pdf_filename"
+                               required="1" widget="binary"/>
+                        <field name="pdf_filename" invisible="1"/>
+                    </group>
+                </sheet>
+
+                <!-- Step 2: preview -->
+                <sheet invisible="state != 'preview'">
+                    <div class="alert alert-success" role="alert"
+                         invisible="not matched_plugin">
+                        Matched format: <b><field name="matched_plugin"
+                                                   readonly="1" nolabel="1"/></b>
+                    </div>
+
+                    <div class="alert alert-warning" role="alert"
+                         invisible="not warnings">
+                        <strong>Warnings — review before approving:</strong>
+                        <br/>
+                        <field name="warnings" readonly="1" nolabel="1"/>
+                    </div>
+
+                    <div class="alert alert-danger" role="alert"
+                         invisible="partner_id or state != 'preview'">
+                        <strong>No matching Odoo vendor found for
+                        "<field name="vendor_name" readonly="1" nolabel="1"/>".</strong>
+                        <br/>
+                        Pick the correct vendor in the field below, or cancel
+                        and create the vendor record first.
+                    </div>
+
+                    <div class="alert alert-info" role="alert"
+                         invisible="not already_paid">
+                        <strong>⚠ Already paid.</strong>
+                        The PDF indicates this bill is on auto-pay, was
+                        charged at pickup, or already debited. The created
+                        PO will carry a chatter note reminding the Treasurer
+                        to mark it Billed/Paid.
+                    </div>
+
+                    <group col="2">
+                        <group string="Invoice details">
+                            <field name="vendor_name" readonly="1"/>
+                            <field name="partner_id" required="1"
+                                   options="{'no_create': False, 'no_create_edit': True}"/>
+                            <field name="invoice_number" readonly="1"/>
+                            <field name="invoice_date" readonly="1"/>
+                            <field name="due_date" readonly="1"/>
+                            <field name="total_amount"
+                                   widget="monetary" readonly="1"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="already_paid"/>
+                        </group>
+                        <group string="PO details">
+                            <field name="po_title"/>
+                            <field name="department_id" required="1"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="Lines" name="lines">
+                            <field name="line_ids" nolabel="1">
+                                <list editable="bottom" string="Lines">
+                                    <field name="description" required="1"/>
+                                    <field name="qty"/>
+                                    <field name="price"/>
+                                    <field name="gl_code" required="1"/>
+                                </list>
+                            </field>
+                            <group class="oe_subtotal_footer">
+                                <field name="total_amount"
+                                       widget="monetary"
+                                       nolabel="1"
+                                       readonly="1"/>
+                            </group>
+                        </page>
+                        <page string="Notes" name="notes">
+                            <field name="notes_preview" nolabel="1"/>
+                        </page>
+                    </notebook>
+
+                    <field name="state" invisible="1"/>
+                </sheet>
+
+                <!-- Step 3: done -->
+                <sheet invisible="state != 'done'">
+                    <div class="alert alert-success" role="alert">
+                        <strong>✅ Draft Requisition created.</strong>
+                        <br/>
+                        Open it below to submit for Board approval.
+                    </div>
+                    <group>
+                        <field name="created_po_id" readonly="1"
+                               options="{'no_open': False}"/>
+                    </group>
+                </sheet>
+
+                <!-- Footer buttons -->
+                <footer>
+                    <!-- Upload step -->
+                    <button string="Extract"
+                            name="action_extract"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'upload'"/>
+
+                    <!-- Preview step -->
+                    <button string="Create Draft Requisition"
+                            name="action_create_po"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'preview'"/>
+
+                    <!-- Done step -->
+                    <button string="Open Requisition"
+                            name="action_open_po"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'done'"/>
+
+                    <button string="Cancel"
+                            class="btn-secondary"
+                            special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- ============================================================
+         Action + Menu
+         ============================================================ -->
+    <record id="action_elks_bill_pdf_wizard" model="ir.actions.act_window">
+        <field name="name">Import Bill PDF</field>
+        <field name="res_model">elks.bill.pdf.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="group_ids" eval="[(4, ref('purchase.group_purchase_manager'))]"/>
+    </record>
+
+    <menuitem id="menu_elks_bill_pdf_wizard"
+              name="Import Bill PDF"
+              parent="purchase.menu_procurement_management"
+              action="action_elks_bill_pdf_wizard"
+              sequence="90"
+              groups="purchase.group_purchase_manager"/>
+
+</odoo>

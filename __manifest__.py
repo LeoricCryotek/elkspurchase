@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "Elks Lodge Purchase Requests",
-    "version": "19.0.3.13",
+    "version": "19.0.3.14",
     "category": "Elks Lodge/Purchase",
     "summary": "Requisition → Board → Floor → Purchase Order approval workflow",
     "description": """
@@ -31,6 +31,7 @@ Simple Elks Lodge purchase approval:
         "wizard/reject_wizard_views.xml",
         "wizard/reset_state_wizard_views.xml",
         "wizard/approval_queue_docx_wizard_views.xml",
+        "wizard/bill_pdf_import_wizard_views.xml",
         "report/purchase_report_templates.xml",
         "report/approval_queue_reports.xml",
         "views/purchase_order_views.xml",
@@ -39,7 +40,7 @@ Simple Elks Lodge purchase approval:
     "external_dependencies": {
         # PyPI distribution name (what `pip install` uses), NOT the
         # import name. Odoo checks via importlib.metadata.version().
-        "python": ["python-docx"],
+        "python": ["python-docx", "pypdf"],
     },
     "assets": {
         "web.assets_backend": [
