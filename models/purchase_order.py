@@ -57,6 +57,78 @@ class PurchaseOrder(models.Model):
         "elks.committee", string="Requesting Committee", tracking=True,
     )
 
+    # ------------------------------------------------------------------
+    # Lodge credit card: the PO is to the store we bought from; the card
+    # company is who the lodge pays, once a month, through the card's
+    # statement PO.  Each statement PO links the purchases it pays for and
+    # carries one line (on the card's liability account, so the expense
+    # isn't counted twice) for their total.
+    # ------------------------------------------------------------------
+    x_paid_with_id = fields.Many2one(
+        "res.partner", string="Paid With", tracking=True,
+        help="The lodge credit card this purchase was charged to (e.g. P1FCU). "
+             "Empty: the vendor is paid directly.",
+    )
+    x_card_statement_id = fields.Many2one(
+        "purchase.order", string="Card Statement", tracking=True, copy=False, index=True,
+        domain="[('x_is_card_statement', '=', True)]",
+        help="The card's monthly statement PO that pays for this purchase.",
+    )
+    x_is_card_statement = fields.Boolean(
+        "Card Statement", tracking=True, copy=False,
+        help="This PO is a credit card statement: what the lodge pays the card "
+             "company for the purchases listed under Card Purchases.",
+    )
+    x_card_purchase_ids = fields.One2many(
+        "purchase.order", "x_card_statement_id", string="Card Purchases",
+    )
+    x_card_purchases_total = fields.Monetary(
+        "Card Purchases Total", compute="_compute_card_purchases_total",
+        currency_field="currency_id",
+    )
+
+    @api.depends("x_card_purchase_ids.amount_total", "x_card_purchase_ids.state")
+    def _compute_card_purchases_total(self):
+        for rec in self:
+            rec.x_card_purchases_total = sum(
+                rec.x_card_purchase_ids.filtered(lambda p: p.state != "cancel").mapped("amount_total"))
+
+    CARD_LINE = "Card purchases (see Card Purchases)"
+
+    def _elks_sync_card_line(self):
+        """keep a draft statement PO's one line equal to its linked purchases"""
+        for st in self.filtered(lambda p: p.x_is_card_statement and p.state == "draft"):
+            total = st.x_card_purchases_total
+            line = st.order_line.filtered(lambda l: l.name == self.CARD_LINE)[:1]
+            if line:
+                line.price_unit = total
+                continue
+            product = self.env["product.product"].search([("name", "=", "Miscellaneous Purchase")], limit=1)
+            account = self.env["elks.account"].search([("code", "=like", "21200%"), ("name", "ilike", "credit card")], limit=1)
+            if product:
+                st.order_line = [(0, 0, {"product_id": product.id, "name": self.CARD_LINE, "product_qty": 1,
+                                         "price_unit": total, "tax_ids": [(6, 0, [])],
+                                         "x_elks_account_id": account.id or False})]
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        recs = super().create(vals_list)
+        recs.mapped("x_card_statement_id")._elks_sync_card_line()
+        return recs
+
+    def unlink(self):
+        statements = self.mapped("x_card_statement_id") - self
+        res = super().unlink()
+        statements.exists()._elks_sync_card_line()
+        return res
+
+    def write(self, vals):
+        before = self.mapped("x_card_statement_id")
+        res = super().write(vals)
+        if {"x_card_statement_id", "order_line", "state"} & set(vals) and "x_card_purchases_total" not in vals:
+            (before | self.mapped("x_card_statement_id")).filtered(lambda p: p not in self)._elks_sync_card_line()
+        return res
+
     # GL account & budget
     x_elks_account_id = fields.Many2one(
         "elks.account", string="GL Account",

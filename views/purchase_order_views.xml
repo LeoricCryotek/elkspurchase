@@ -158,6 +158,13 @@
                         <field name="x_requesting_department_id"/>
                         <field name="x_requesting_committee_id"/>
                     </group>
+                    <group name="lodge_card">
+                        <field name="x_is_card_statement" invisible="x_paid_with_id"/>
+                        <field name="x_paid_with_id" invisible="x_is_card_statement"
+                               placeholder="Paid to the vendor directly"/>
+                        <field name="x_card_statement_id" invisible="not x_paid_with_id"/>
+                        <field name="x_card_purchases_total" invisible="not x_is_card_statement"/>
+                    </group>
                     <!-- Maintenance-request back-reference is injected
                          here by the elksmaintenance_purchase bridge
                          when both modules are installed. -->
@@ -171,6 +178,22 @@
                  image if signed, or a Sign button if not (and the
                  current user has the right role).
                  ================================================ -->
+            <xpath expr="//notebook" position="inside">
+                <page string="Card Purchases" name="card_purchases" invisible="not x_is_card_statement">
+                    <field name="x_card_purchase_ids" readonly="1">
+                        <list>
+                            <field name="name"/>
+                            <field name="partner_id" string="Bought From"/>
+                            <field name="date_order" widget="date"/>
+                            <field name="x_requisition_title"/>
+                            <field name="x_requesting_department_id"/>
+                            <field name="amount_total" sum="Total"/>
+                            <field name="x_approval_state"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+
             <xpath expr="//notebook" position="after">
                 <group string="Officer Sign-Off"
                        invisible="x_approval_state != 'approved'">
