@@ -5,6 +5,7 @@ Simple flow:  Requisition → Board → Floor → Purchase Order
 """
 import logging
 
+from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
@@ -71,7 +72,7 @@ class PurchaseOrder(models.Model):
     )
     x_card_statement_id = fields.Many2one(
         "purchase.order", string="Card Statement", tracking=True, copy=False, index=True,
-        domain="[('x_is_card_statement', '=', True)]",
+        domain="[('x_is_card_statement', '=', True), ('state', '=', 'draft')]",
         help="The card's monthly statement PO that pays for this purchase.",
     )
     x_is_card_statement = fields.Boolean(
@@ -332,8 +333,38 @@ class PurchaseOrder(models.Model):
     # ------------------------------------------------------------------
     # Workflow buttons
     # ------------------------------------------------------------------
+    def action_log_card_statement(self):
+        """A card statement pays for purchases the Board and Floor already approved one by one: it is logged
+        and becomes a Purchase Order without its own Board/Floor vote, once every linked purchase is approved."""
+        for order in self:
+            if not order.x_is_card_statement:
+                raise UserError(_("Only a card statement can be logged this way."))
+            if order.x_approval_state != 'draft':
+                raise UserError(_("This card statement has already been logged."))
+            buys = order.x_card_purchase_ids.filtered(lambda p: p.state != 'cancel')
+            if not buys:
+                raise UserError(_("No card purchases are linked to this statement yet."))
+            waiting = buys.filtered(lambda p: p.x_approval_state != 'approved')
+            if waiting:
+                raise UserError(_(
+                    "These card purchases still need Board and Floor approval before the statement can be logged:\n\n%s",
+                    "\n".join(f"{p.name} {p.partner_id.name} {p.amount_total:.2f} "
+                              f"({dict(ELKS_STATES).get(p.x_approval_state, '?')})" for p in waiting)))
+            order._elks_sync_card_line()
+            order.x_approval_state = 'approved'
+            rows = "".join(f"<li>{p.name} {p.partner_id.name}: {p.amount_total:.2f}</li>" for p in buys)
+            order.message_post(
+                body=Markup(_("<b>Card statement logged</b> by %s: %s purchase(s) already approved one by one, "
+                              "%s in all. No Board or Floor vote needed.<ul>%s</ul>")) % (
+                    self.env.user.name, len(buys), f"{order.x_card_purchases_total:.2f}", Markup(rows)),
+                subtype_xmlid='mail.mt_comment',
+            )
+            super(PurchaseOrder, order).button_confirm()
+
     def action_submit(self):
         """Submit requisition to the Board for approval."""
+        if self.filtered("x_is_card_statement"):
+            return self.action_log_card_statement()
         for order in self:
             if order.x_approval_state != 'draft':
                 raise UserError(_("Only draft requisitions can be submitted."))

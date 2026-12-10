@@ -69,7 +69,13 @@
                 <button name="action_submit"
                         string="Submit Requisition"
                         type="object" class="btn-primary"
-                        invisible="x_approval_state != 'draft'"/>
+                        invisible="x_approval_state != 'draft' or x_is_card_statement"/>
+
+                <button name="action_log_card_statement"
+                        string="Log Card Statement"
+                        type="object" class="btn-primary"
+                        invisible="x_approval_state != 'draft' or not x_is_card_statement"
+                        help="Logs the statement as a Purchase Order without its own Board/Floor vote: every card purchase on it was already approved."/>
 
                 <button name="action_board_approve"
                         string="Board Approve"
