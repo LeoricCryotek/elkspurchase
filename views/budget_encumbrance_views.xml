@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Budget form: Requested column next to Encumbered, and a Print Budget Status button -->
+    <record id="view_elks_budget_form_encumbrance" model="ir.ui.view">
+        <field name="name">elks.budget.form.encumbrance</field>
+        <field name="model">elks.budget</field>
+        <field name="inherit_id" ref="elksfrs.view_elks_budget_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="%(elkspurchase.action_report_budget_status)d" type="action"
+                        string="Print Budget Status" class="btn-secondary"
+                        invisible="state == 'draft'"/>
+            </xpath>
+            <xpath expr="//field[@name='expense_line_ids']/list/field[@name='encumbered_amount']" position="after">
+                <field name="requested_amount" readonly="1" sum="Total Requested" optional="show"
+                       decoration-info="requested_amount &gt; 0"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Budget vs Actual list: the four-way split -->
+    <record id="view_budget_vs_actual_tree_encumbrance" model="ir.ui.view">
+        <field name="name">elks.budget.line.vs.actual.encumbrance</field>
+        <field name="model">elks.budget.line</field>
+        <field name="inherit_id" ref="elksfrs.view_budget_vs_actual_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='actual_amount']" position="after">
+                <field name="encumbered_amount" sum="Encumbered" optional="show"/>
+                <field name="requested_amount" sum="Requested" optional="show"/>
+                <field name="available_amount" string="Remaining" sum="Remaining" optional="show"
+                       decoration-danger="available_amount &lt; 0"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

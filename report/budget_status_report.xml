@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Budget Status: Budgeted / Spent / Encumbered / Requested / Remaining per GL (print from a Budget) -->
+    <record id="action_report_budget_status" model="ir.actions.report">
+        <field name="name">Budget Status (Spent, Encumbered, Remaining)</field>
+        <field name="model">elks.budget</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">elkspurchase.report_budget_status</field>
+        <field name="report_file">elkspurchase.report_budget_status</field>
+        <field name="print_report_name">'Budget Status - %s' % (object.name)</field>
+        <field name="binding_model_id" ref="elksfrs.model_elks_budget"/>
+        <field name="binding_type">report</field>
+        <field name="paperformat_id" ref="elksfrs.paperformat_budget_landscape"/>
+    </record>
+
+    <template id="report_budget_status">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-set="st" t-value="status[doc.id]"/>
+                <t t-set="g" t-value="st['grand']"/>
+                <div class="page" style="font-size: 11px;">
+                    <style>
+                        .bs-head { background: #2E4057; color: #fff; padding: 8px 12px; font-size: 17px; font-weight: bold; }
+                        .bs-sub { color: #555; margin: 4px 0 10px 0; }
+                        .bs-tiles { width: 100%; border-collapse: separate; border-spacing: 6px; margin-bottom: 8px; }
+                        .bs-tiles td { border: 1px solid #ccc; padding: 6px 8px; text-align: center; width: 20%; }
+                        .bs-tiles .lbl { font-size: 10px; color: #555; text-transform: uppercase; }
+                        .bs-tiles .val { font-size: 16px; font-weight: bold; }
+                        table.bs { width: 100%; border-collapse: collapse; margin-bottom: 10px; page-break-inside: auto; }
+                        table.bs th { background: #E8EEF2; color: #2E4057; border: 1px solid #ccc; padding: 4px 6px; text-align: right; }
+                        table.bs th.l, table.bs td.l { text-align: left; }
+                        table.bs td { border: 1px solid #ddd; padding: 3px 6px; text-align: right; }
+                        table.bs tr.dept td { background: #2E4057; color: #fff; font-weight: bold; text-align: left; }
+                        table.bs tr.sub td { background: #F3F6F8; font-weight: bold; }
+                        table.bs tr.over td { background: #FDECEA; }
+                        table.bs tr.det td { color: #555; font-size: 10px; border-top: none; }
+                        table.bs tfoot td { background: #E8EEF2; font-weight: bold; border-top: 2px solid #2E4057; }
+                        .neg { color: #C62828; font-weight: bold; }
+                        .note { color: #555; font-size: 10px; margin-top: 6px; }
+                    </style>
+
+                    <div class="bs-head">
+                        <t t-out="lodge"/> — Budget Status: <t t-out="doc.name"/>
+                    </div>
+                    <div class="bs-sub">
+                        Fiscal year <t t-out="doc.lodge_year"/> (April 1 – March 31) · Printed
+                        <t t-out="printed.strftime('%m/%d/%Y %I:%M %p')"/> · Expense and cost-of-goods accounts
+                    </div>
+
+                    <table class="bs-tiles"><tr>
+                        <td><div class="lbl">Budgeted</div><div class="val" t-out="'${:,.2f}'.format(g['budget'])"/></td>
+                        <td><div class="lbl">Spent</div><div class="val" t-out="'${:,.2f}'.format(g['spent'])"/></td>
+                        <td><div class="lbl">Encumbered (POs)</div><div class="val" t-out="'${:,.2f}'.format(g['encumbered'])"/></td>
+                        <td><div class="lbl">Requested (pending)</div><div class="val" t-out="'${:,.2f}'.format(g['requested'])"/></td>
+                        <td><div class="lbl">Remaining</div>
+                            <div t-attf-class="val #{g['remaining'] &lt; 0 and 'neg' or ''}" t-out="'${:,.2f}'.format(g['remaining'])"/></td>
+                    </tr></table>
+
+                    <table class="bs">
+                        <thead><tr>
+                            <th class="l">GL</th><th class="l">Account</th><th>Budgeted</th><th>Spent</th>
+                            <th>Encumbered</th><th>Requested</th><th>Remaining</th><th>% used</th>
+                        </tr></thead>
+                        <tbody>
+                            <t t-foreach="st['groups']" t-as="grp">
+                                <tr class="dept"><td colspan="8"><t t-out="grp['name']"/></td></tr>
+                                <t t-foreach="grp['rows']" t-as="r">
+                                    <tr t-attf-class="#{r['remaining'] &lt; 0 and 'over' or ''}">
+                                        <td class="l" t-out="r['code']"/>
+                                        <td class="l" t-out="r['account']"/>
+                                        <td t-out="'${:,.2f}'.format(r['budget'])"/>
+                                        <td t-out="'${:,.2f}'.format(r['spent'])"/>
+                                        <td t-out="'${:,.2f}'.format(r['encumbered'])"/>
+                                        <td t-out="'${:,.2f}'.format(r['requested'])"/>
+                                        <td t-attf-class="#{r['remaining'] &lt; 0 and 'neg' or ''}" t-out="'${:,.2f}'.format(r['remaining'])"/>
+                                        <td t-out="'{:.0f}%'.format(r['pct'])"/>
+                                    </tr>
+                                    <t t-foreach="r['detail']" t-as="d">
+                                        <tr class="det">
+                                            <td/>
+                                            <td class="l" colspan="3">
+                                                <t t-out="d['po']"/> · <t t-out="d['vendor']"/> ·
+                                                <t t-out="d['date'] and d['date'].strftime('%m/%d/%Y')"/> · <t t-out="d['item']"/>
+                                            </td>
+                                            <td class="l" colspan="2" t-out="d['stage']"/>
+                                            <td t-out="'${:,.2f}'.format(d['amount'])"/>
+                                            <td/>
+                                        </tr>
+                                    </t>
+                                </t>
+                                <tr class="sub">
+                                    <td class="l" colspan="2">Total <t t-out="grp['name']"/></td>
+                                    <td t-out="'${:,.2f}'.format(grp['total']['budget'])"/>
+                                    <td t-out="'${:,.2f}'.format(grp['total']['spent'])"/>
+                                    <td t-out="'${:,.2f}'.format(grp['total']['encumbered'])"/>
+                                    <td t-out="'${:,.2f}'.format(grp['total']['requested'])"/>
+                                    <td t-attf-class="#{grp['total']['remaining'] &lt; 0 and 'neg' or ''}" t-out="'${:,.2f}'.format(grp['total']['remaining'])"/>
+                                    <td/>
+                                </tr>
+                            </t>
+                        </tbody>
+                        <tfoot><tr>
+                            <td class="l" colspan="2">All departments</td>
+                            <td t-out="'${:,.2f}'.format(g['budget'])"/>
+                            <td t-out="'${:,.2f}'.format(g['spent'])"/>
+                            <td t-out="'${:,.2f}'.format(g['encumbered'])"/>
+                            <td t-out="'${:,.2f}'.format(g['requested'])"/>
+                            <td t-attf-class="#{g['remaining'] &lt; 0 and 'neg' or ''}" t-out="'${:,.2f}'.format(g['remaining'])"/>
+                            <td/>
+                        </tr></tfoot>
+                    </table>
+
+                    <t t-if="st['unbudgeted']">
+                        <h4 style="margin-top: 12px;">Open requests and POs on accounts with no budget line</h4>
+                        <table class="bs">
+                            <thead><tr><th class="l">Account</th><th>Encumbered</th><th>Requested</th><th class="l">POs</th></tr></thead>
+                            <tbody>
+                                <tr t-foreach="st['unbudgeted']" t-as="u">
+                                    <td class="l" t-out="u['account']"/>
+                                    <td t-out="'${:,.2f}'.format(u['encumbered'])"/>
+                                    <td t-out="'${:,.2f}'.format(u['requested'])"/>
+                                    <td class="l" t-out="u['pos']"/>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </t>
+
+                    <div class="note">
+                        Spent = posted FRS journal entries on the account this fiscal year. Encumbered = approved Purchase Orders
+                        not yet paid. Requested = requests still in Requisition, Board or Floor; cancelled or rejected requests
+                        release their money. Remaining = Budgeted − Spent − Encumbered − Requested.
+                    </div>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

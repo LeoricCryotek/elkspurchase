@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""Youth fund $1,000; a $500 request holds $500 (Requested), the PO holds it (Encumbered),
+paying it moves it to Spent, cancelling releases it."""
+import datetime
+
+from odoo.tests.common import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestBudgetEncumbrance(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.youth = cls.env['elks.account'].create({
+            'code': 'T93110', 'name': 'Test Youth Programs', 'account_type': 'expense', 'is_header': False})
+        cls.cash = cls.env['elks.account'].search([('code', '=', '10101')], limit=1) or cls.env['elks.account'].create({
+            'code': '10101', 'name': 'Cash', 'account_type': 'bank', 'is_header': False})
+        cls.budget = cls.env['elks.budget'].create({'fiscal_year_end': '2027-03-31', 'line_ids': [
+            (0, 0, {'account_id': cls.youth.id, 'amount': 1000})]})
+        cls.bl = cls.budget.line_ids
+        cls.vendor = cls.env['res.partner'].create({'name': 'Test Youth Vendor', 'supplier_rank': 1})
+        cls.product = cls.env['product.product'].create({'name': 'Youth supplies', 'type': 'consu'})
+
+    def _po(self, amount=500.0, when=datetime.datetime(2026, 11, 1)):
+        return self.env['purchase.order'].create({
+            'partner_id': self.vendor.id, 'date_order': when,
+            'order_line': [(0, 0, {'product_id': self.product.id, 'name': 'Youth supplies', 'product_qty': 1,
+                                   'price_unit': amount, 'x_elks_account_id': self.youth.id, 'date_planned': when})],
+        })
+
+    def _split(self):
+        self.bl.invalidate_recordset()
+        return (self.bl.actual_amount, self.bl.encumbered_amount, self.bl.requested_amount, self.bl.available_amount)
+
+    def test_request_po_paid(self):
+        po = self._po()
+        self.assertEqual(self._split(), (0, 0, 500, 500), "a requisition holds the money as Requested")
+        po.x_approval_state = 'board'
+        self.assertEqual(self._split(), (0, 0, 500, 500), "still held while the Board / Floor vote")
+        po.x_approval_state = 'approved'
+        self.assertEqual(self._split(), (0, 500, 0, 500), "the PO claims it: Encumbered")
+        line = po.order_line
+        line.invalidate_recordset()
+        self.assertEqual(line.x_budget_available, 1000, "a line doesn't count against itself")
+        self.assertFalse(line.x_over_budget)
+        entry = self.env['elks.journal.entry'].create({
+            'entry_number': 'T-ENC-1', 'date': datetime.date(2026, 11, 10), 'purchase_id': po.id,
+            'line_ids': [(0, 0, {'account_id': self.youth.id, 'debit': 500.0, 'credit': 0.0}),
+                         (0, 0, {'account_id': self.cash.id, 'debit': 0.0, 'credit': 500.0})]})
+        entry.action_post()
+        self.assertEqual(self._split(), (500, 0, 0, 500), "paid: Spent, no longer Encumbered (not counted twice)")
+
+    def test_cancel_and_reject_release(self):
+        po = self._po()
+        po.x_approval_state = 'approved'
+        self.assertEqual(self._split()[3], 500)
+        po.button_cancel()
+        self.assertEqual(self._split(), (0, 0, 0, 1000), "cancelled: released")
+        po2 = self._po(300)
+        po2.x_approval_state = 'rejected'
+        self.assertEqual(self._split(), (0, 0, 0, 1000), "rejected: released")
+
+    def test_other_fiscal_year_ignored(self):
+        self._po(when=datetime.datetime(2026, 2, 1))  # lodge year 2025-26
+        self.assertEqual(self._split(), (0, 0, 0, 1000))
+
+    def test_over_budget_line(self):
+        self._po(800)
+        po = self._po(400)
+        line = po.order_line
+        line.invalidate_recordset()
+        self.assertEqual(line.x_budget_available, 200, "$1,000 − $800 held by the other request")
+        self.assertTrue(line.x_over_budget, "$400 against $200 left after the $800 request")
+
+    def test_report_renders(self):
+        po = self._po()
+        po.x_approval_state = 'approved'
+        html = self.env['ir.actions.report']._render_qweb_html('elkspurchase.report_budget_status', self.budget.ids)[0]
+        html = html.decode() if isinstance(html, bytes) else html
+        for text in ('Budget Status', 'T93110', 'Encumbered (PO)', '$500.00', '$1,000.00'):
+            self.assertIn(text, html)

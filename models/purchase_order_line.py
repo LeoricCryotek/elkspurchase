@@ -74,17 +74,27 @@ class PurchaseOrderLine(models.Model):
             else:
                 line.x_budget_line_id = False
 
+    def _elks_budget_stage(self):
+        """'requested' / 'encumbered' / False for this line (see purchase.order._elks_budget_stage);
+        a line marked Ordered has its own journal entry, so it counts as Spent."""
+        self.ensure_one()
+        if self.display_type or self.x_ordered or not self.order_id:
+            return False
+        return self.order_id._elks_budget_stage()
+
     @api.depends("x_budget_line_id", "price_subtotal")
     def _compute_budget_available(self):
-        """Check how much budget remains for this GL account."""
+        """Budget left on this GL for this line: available after spending, open POs and pending
+        requests, not counting this line itself (it is already held when the request is saved)."""
         for line in self:
             if line.x_budget_line_id:
                 bl = line.x_budget_line_id
-                # available_amount already accounts for actuals + encumbrances
-                if hasattr(bl, 'available_amount'):
-                    line.x_budget_available = bl.available_amount
-                else:
-                    line.x_budget_available = bl.amount - bl.actual_amount
+                own = 0.0
+                if line._origin.id:
+                    held = bl._elks_commitment_lines()
+                    if line._origin in (held['requested'] | held['encumbered']):
+                        own = line._origin.price_subtotal
+                line.x_budget_available = bl.available_amount + own
                 line.x_over_budget = line.price_subtotal > line.x_budget_available
             else:
                 line.x_budget_available = 0.0

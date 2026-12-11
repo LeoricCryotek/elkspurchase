@@ -217,16 +217,23 @@ class PurchaseOrder(models.Model):
     @api.depends("x_budget_line_id", "x_budget_line_id.amount",
                  "x_budget_line_id.actual_amount", "amount_total")
     def _compute_budget_remaining(self):
+        # what is left on the GL after spending, open POs and pending requests (this one included)
         for rec in self:
-            if rec.x_budget_line_id:
-                bl = rec.x_budget_line_id
-                encumbered = sum(self.search([
-                    ('x_budget_line_id', '=', bl.id),
-                    ('x_approval_state', '=', 'approved'),
-                ]).mapped('amount_total'))
-                rec.x_budget_remaining = bl.amount - bl.actual_amount - encumbered
-            else:
-                rec.x_budget_remaining = 0.0
+            rec.x_budget_remaining = rec.x_budget_line_id.available_amount if rec.x_budget_line_id else 0.0
+
+    def _elks_budget_stage(self):
+        """Where this PO's money sits in the budget: 'requested' (Requisition / Board / Floor),
+        'encumbered' (Purchase Order, not paid yet) or False (cancelled, rejected, card statement,
+        or paid: then the journal entries carry it as Spent)."""
+        self.ensure_one()
+        if self.state == 'cancel' or self.x_approval_state == 'rejected' or self.x_is_card_statement:
+            return False
+        if self.x_approval_state in ('draft', 'board', 'floor'):
+            return 'requested'
+        recorded = 'x_frs_recorded' in self._fields
+        paid = recorded and (self.x_frs_recorded
+                             or (self.x_card_statement_id and self.x_card_statement_id.x_frs_recorded))
+        return False if paid else 'encumbered'
 
     @api.onchange("x_elks_account_id")
     def _onchange_gl_account(self):
