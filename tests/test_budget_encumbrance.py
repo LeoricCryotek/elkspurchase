@@ -80,3 +80,16 @@ class TestBudgetEncumbrance(TransactionCase):
         html = html.decode() if isinstance(html, bytes) else html
         for text in ('Budget Status', 'T93110', 'Encumbered (PO)', '$500.00', '$1,000.00'):
             self.assertIn(text, html)
+
+
+@tagged('post_install', '-at_install')
+class TestPoNeverDeleted(TransactionCase):
+
+    def test_unlink_blocked(self):
+        from odoo.exceptions import UserError
+        vendor = self.env['res.partner'].create({'name': 'Test Keep Vendor'})
+        po = self.env['purchase.order'].create({'partner_id': vendor.id})
+        po.button_cancel()
+        with self.assertRaises(UserError):
+            po.unlink()
+        self.assertTrue(po.exists())

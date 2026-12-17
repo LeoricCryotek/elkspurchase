@@ -118,6 +118,13 @@ class PurchaseOrder(models.Model):
         return recs
 
     def unlink(self):
+        # A PO number is part of the lodge record once it exists (agendas, votes, minutes): POs are
+        # cancelled, never deleted, so numbers never disappear from the sequence (Secretary, 2026-12-17).
+        if not self.env.context.get("elks_allow_po_delete"):
+            raise UserError(_(
+                "Purchase orders are never deleted at the Lodge: their numbers are part of the "
+                "Board and Floor record. Cancel %s instead; it stays visible as Cancelled.",
+                ", ".join(self.mapped("name"))))
         statements = self.mapped("x_card_statement_id") - self
         res = super().unlink()
         statements.exists()._elks_sync_card_line()
