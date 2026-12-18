@@ -45,6 +45,9 @@ class PurchaseOrder(models.Model):
     # ------------------------------------------------------------------
     # Core approval field
     # ------------------------------------------------------------------
+    active = fields.Boolean(
+        default=True, help="Cancelled purchase orders can be archived to hide them from the lists. "
+                           "They are never deleted; the Archived filter shows them again.")
     x_approval_state = fields.Selection(
         ELKS_STATES, string="Lodge Status",
         default='draft', tracking=True, copy=False, index=True,
@@ -131,6 +134,10 @@ class PurchaseOrder(models.Model):
         return res
 
     def write(self, vals):
+        # Archive hides a cancelled PO from the lists; it is never deleted and its number stays on record.
+        if vals.get("active") is False and any(po.state != "cancel" for po in self):
+            raise UserError(_("Only cancelled purchase orders can be archived. Cancel %s first.",
+                              ", ".join(self.filtered(lambda p: p.state != "cancel").mapped("name"))))
         before = self.mapped("x_card_statement_id")
         res = super().write(vals)
         if {"x_card_statement_id", "order_line", "state"} & set(vals) and "x_card_purchases_total" not in vals:

@@ -153,3 +153,18 @@ class TestBudgetSections(TransactionCase):
         wiz = self.env['elks.budget.report.wizard'].create({'budget_id': budget.id, 'sec_antlers': True})
         act = wiz.with_context(discard_logo_check=True).action_print()  # skip the 'set up your layout' step of a fresh DB
         self.assertEqual(act['data']['sections'], ['antlers'])
+
+
+@tagged('post_install', '-at_install')
+class TestPoArchive(TransactionCase):
+
+    def test_only_cancelled_archive(self):
+        from odoo.exceptions import UserError
+        po = self.env['purchase.order'].create({'partner_id': self.env['res.partner'].create({'name': 'Arch V'}).id})
+        with self.assertRaises(UserError):
+            po.action_archive()
+        po.button_cancel()
+        po.action_archive()
+        self.assertFalse(po.active)
+        self.assertTrue(po.exists(), 'archived, not deleted')
+        self.assertIn(po, self.env['purchase.order'].with_context(active_test=False).search([('id', '=', po.id)]))

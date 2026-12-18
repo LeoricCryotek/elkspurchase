@@ -347,6 +347,8 @@
         <field name="arch" type="xml">
             <xpath expr="//filter[@name='activities_exception']" position="after">
                 <separator/>
+                <filter name="filter_archived" string="Archived (cancelled)" domain="[('active', '=', False)]"/>
+                <separator/>
                 <filter name="filter_draft"
                         string="Draft Requisitions"
                         domain="[('x_approval_state', '=', 'draft')]"/>
@@ -468,4 +470,21 @@
               sequence="15"
               groups="purchase.group_purchase_manager"/>
 
+    <!-- Cancelled POs can be archived (hidden), never deleted -->
+    <record id="purchase_order_form_elks_archive" model="ir.ui.view">
+        <field name="name">purchase.order.form.elks.archive</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="active" invisible="1"/>
+                <button name="action_archive" type="object" string="Archive" invisible="state != 'cancel' or not active"
+                        confirm="Archive this cancelled PO? It is hidden from the lists, never deleted; the Archived filter shows it again."/>
+                <button name="action_unarchive" type="object" string="Unarchive" invisible="active"/>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <widget name="web_ribbon" title="Archived" bg_color="text-bg-secondary" invisible="active"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>
