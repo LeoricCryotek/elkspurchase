@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "Elks Lodge Purchase Requests",
-    "version": "19.0.3.18",
+    "version": "19.0.3.19",
     "category": "Elks Lodge/Purchase",
     "summary": "Requisition → Board → Floor → Purchase Order approval workflow",
     "description": """
@@ -22,6 +22,7 @@ Simple Elks Lodge purchase approval:
     # database that does not run the lodge maintenance ticket system.
     "depends": [
         "purchase",
+        "portal",
         "elksfrs",
     ],
     "data": [
@@ -38,6 +39,7 @@ Simple Elks Lodge purchase approval:
         "views/bulk_approval_actions.xml",
         "report/budget_status_report.xml",
         "views/budget_encumbrance_views.xml",
+        "views/budget_portal_templates.xml",
     ],
     "external_dependencies": {
         # PyPI distribution name (what `pip install` uses), NOT the

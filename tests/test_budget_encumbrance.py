@@ -93,3 +93,33 @@ class TestPoNeverDeleted(TransactionCase):
         with self.assertRaises(UserError):
             po.unlink()
         self.assertTrue(po.exists())
+
+
+@tagged('post_install', '-at_install')
+class TestBudgetPortalRows(TransactionCase):
+
+    def test_row_bar(self):
+        """$10,000 bar supplies with $5,679.98 spent → bar 56.8% full, $4,320.02 left"""
+        from odoo.addons.elkspurchase.controllers.budget_portal import _row
+        acct = self.env['elks.account'].create({'code': 'T40226', 'name': 'Test Bar Supplies', 'account_type': 'expense', 'is_header': False})
+        budget = self.env['elks.budget'].create({'fiscal_year_end': '2027-03-31', 'line_ids': [(0, 0, {'account_id': acct.id, 'amount': 10000})]})
+        line = budget.line_ids
+        cash = self.env['elks.account'].search([('code', '=', '10101')], limit=1) or self.env['elks.account'].create({
+            'code': '10101', 'name': 'Cash', 'account_type': 'bank', 'is_header': False})
+        entry = self.env['elks.journal.entry'].create({
+            'entry_number': 'T-PORTAL-1', 'date': datetime.date(2026, 11, 10),
+            'line_ids': [(0, 0, {'account_id': acct.id, 'debit': 5679.98, 'credit': 0.0}),
+                         (0, 0, {'account_id': cash.id, 'debit': 0.0, 'credit': 5679.98})]})
+        entry.action_post()
+        line.invalidate_recordset()
+        r = _row(line)
+        self.assertAlmostEqual(r['pct'], 56.7998, places=3)
+        self.assertAlmostEqual(r['w_spent'], 56.7998, places=3)
+        self.assertAlmostEqual(r['remaining'], 4320.02, places=2)
+        self.assertEqual(r['level'], 'ok')
+
+    def test_page_renders_for_admin(self):
+        from odoo.addons.elkspurchase.controllers.budget_portal import _elks_budget_viewer
+        self.assertTrue(_elks_budget_viewer(self.env.ref('base.user_admin')))
+        portal = self.env['res.users'].create({'name': 'Test Portal', 'login': 'tportal@example.com', 'group_ids': [(6, 0, [self.env.ref('base.group_portal').id])]})
+        self.assertFalse(_elks_budget_viewer(portal))
