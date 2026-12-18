@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 from . import models
 from . import wizard
-from . import controllers
 
 
 def _pre_init_migrate_approval_states(env):

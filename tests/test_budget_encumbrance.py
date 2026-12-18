@@ -100,7 +100,7 @@ class TestBudgetPortalRows(TransactionCase):
 
     def test_row_bar(self):
         """$10,000 bar supplies with $5,679.98 spent → bar 56.8% full, $4,320.02 left"""
-        from odoo.addons.elkspurchase.controllers.budget_portal import _row
+        from odoo.addons.elksfrs.controllers.budget_portal import _row
         acct = self.env['elks.account'].create({'code': 'T40226', 'name': 'Test Bar Supplies', 'account_type': 'expense', 'is_header': False})
         budget = self.env['elks.budget'].create({'fiscal_year_end': '2027-03-31', 'line_ids': [(0, 0, {'account_id': acct.id, 'amount': 10000})]})
         line = budget.line_ids
@@ -119,7 +119,7 @@ class TestBudgetPortalRows(TransactionCase):
         self.assertEqual(r['level'], 'ok')
 
     def test_page_renders_for_admin(self):
-        from odoo.addons.elkspurchase.controllers.budget_portal import _elks_budget_viewer
+        from odoo.addons.elksfrs.controllers.budget_portal import _elks_budget_viewer
         self.assertTrue(_elks_budget_viewer(self.env.ref('base.user_admin')))
         portal = self.env['res.users'].create({'name': 'Test Portal', 'login': 'tportal@example.com', 'group_ids': [(6, 0, [self.env.ref('base.group_portal').id])]})
         self.assertFalse(_elks_budget_viewer(portal))
@@ -145,9 +145,9 @@ class TestBudgetSections(TransactionCase):
         self.assertEqual([g['key'] for g in rep['expense']], ['antlers'])
         self.assertEqual(rep['totals']['expense']['budget'], 2000)
         html = self.env['ir.actions.report']._render_qweb_html(
-            'elkspurchase.action_report_budget_sections', budget.ids, data={'sections': ['lounge'], 'kinds': ['expense']})[0]
+            'elksfrs.action_report_budget_sections', budget.ids, data={'sections': ['lounge'], 'kinds': ['expense']})[0]
         html = html.decode() if isinstance(html, bytes) else html
-        for text in ('Lounge', 'Bar Supplies Other', '$10,000.00'):
+        for text in ('Lounge', 'Bar Supplies Other', '$10,000.00', 'Encumbered'):
             self.assertIn(text, html)
         self.assertNotIn('Snack Bar Purchases', html)
         wiz = self.env['elks.budget.report.wizard'].create({'budget_id': budget.id, 'sec_antlers': True})
@@ -168,3 +168,26 @@ class TestPoArchive(TransactionCase):
         self.assertFalse(po.active)
         self.assertTrue(po.exists(), 'archived, not deleted')
         self.assertIn(po, self.env['purchase.order'].with_context(active_test=False).search([('id', '=', po.id)]))
+
+
+@tagged('post_install', '-at_install')
+class TestPortalEncumbered(TransactionCase):
+
+    def test_encumbered_on_page_rows(self):
+        """an approved, unpaid PO shows as Encumbered on the officers' page"""
+        from odoo.addons.elksfrs.models.budget_sections import elks_budget_row
+        acct = self.env['elks.account'].create({'code': 'T40227', 'name': 'Enc Test', 'account_type': 'expense', 'is_header': False})
+        budget = self.env['elks.budget'].create({'fiscal_year_end': '2027-03-31', 'line_ids': [(0, 0, {'account_id': acct.id, 'amount': 1000})]})
+        po = self.env['purchase.order'].create({'partner_id': self.env['res.partner'].create({'name': 'Enc V'}).id,
+            'date_order': '2026-11-01 12:00:00',
+            'order_line': [(0, 0, {'product_id': self.env['product.product'].create({'name': 'X', 'type': 'consu'}).id, 'name': 'X',
+                                   'product_qty': 1, 'price_unit': 250.0, 'x_elks_account_id': acct.id, 'date_planned': '2026-11-01 12:00:00'})]})
+        po.x_approval_state = 'approved'
+        line = budget.line_ids
+        line.invalidate_recordset()
+        r = elks_budget_row(line)
+        self.assertEqual(r['encumbered'], 250.0)
+        self.assertAlmostEqual(r['w_enc'], 25.0)
+        self.assertEqual(r['remaining'], 750.0)
+        rep = budget._elks_section_report(None, ('expense',))
+        self.assertEqual(rep['totals']['expense']['encumbered'], 250.0)
