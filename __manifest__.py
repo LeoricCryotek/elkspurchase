@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "Elks Lodge Purchase Requests",
-    "version": "19.0.3.19",
+    "version": "19.0.3.20",
     "category": "Elks Lodge/Purchase",
     "summary": "Requisition → Board → Floor → Purchase Order approval workflow",
     "description": """
@@ -40,6 +40,8 @@ Simple Elks Lodge purchase approval:
         "report/budget_status_report.xml",
         "views/budget_encumbrance_views.xml",
         "views/budget_portal_templates.xml",
+        "report/budget_section_report.xml",
+        "wizard/budget_report_wizard_views.xml",
     ],
     "external_dependencies": {
         # PyPI distribution name (what `pip install` uses), NOT the

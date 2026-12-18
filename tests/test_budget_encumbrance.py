@@ -123,3 +123,33 @@ class TestBudgetPortalRows(TransactionCase):
         self.assertTrue(_elks_budget_viewer(self.env.ref('base.user_admin')))
         portal = self.env['res.users'].create({'name': 'Test Portal', 'login': 'tportal@example.com', 'group_ids': [(6, 0, [self.env.ref('base.group_portal').id])]})
         self.assertFalse(_elks_budget_viewer(portal))
+
+
+@tagged('post_install', '-at_install')
+class TestBudgetSections(TransactionCase):
+
+    def test_sections_and_report(self):
+        A = self.env['elks.account']
+        D = self.env['elks.department']
+        bar = D.search([('name', '=', 'Bar')], limit=1) or D.create({'name': 'Bar'})
+        food = D.search([('name', '=', 'Food Service')], limit=1) or D.create({'name': 'Food Service'})
+        sup = A.create({'code': 'T40226', 'name': 'Bar Supplies Other', 'account_type': 'expense', 'is_header': False, 'department_id': bar.id})
+        snack = A.create({'code': 'T40220', 'name': 'Snack Bar Purchases', 'account_type': 'expense', 'is_header': False, 'department_id': bar.id})
+        kit = A.create({'code': 'T50205', 'name': 'Food Purchases', 'account_type': 'expense', 'is_header': False, 'department_id': food.id})
+        self.assertEqual((sup.x_report_section, snack.x_report_section, kit.x_report_section), ('lounge', 'antlers', 'kitchen'))
+        kit.x_report_section = 'house'  # a hand-set section sticks
+        self.assertEqual(kit.x_report_section, 'house')
+        budget = self.env['elks.budget'].create({'fiscal_year_end': '2027-03-31', 'line_ids': [
+            (0, 0, {'account_id': sup.id, 'amount': 10000}), (0, 0, {'account_id': snack.id, 'amount': 2000})]})
+        rep = budget._elks_section_report(['antlers'], ('expense',))
+        self.assertEqual([g['key'] for g in rep['expense']], ['antlers'])
+        self.assertEqual(rep['totals']['expense']['budget'], 2000)
+        html = self.env['ir.actions.report']._render_qweb_html(
+            'elkspurchase.action_report_budget_sections', budget.ids, data={'sections': ['lounge'], 'kinds': ['expense']})[0]
+        html = html.decode() if isinstance(html, bytes) else html
+        for text in ('Lounge', 'Bar Supplies Other', '$10,000.00'):
+            self.assertIn(text, html)
+        self.assertNotIn('Snack Bar Purchases', html)
+        wiz = self.env['elks.budget.report.wizard'].create({'budget_id': budget.id, 'sec_antlers': True})
+        act = wiz.with_context(discard_logo_check=True).action_print()  # skip the 'set up your layout' step of a fresh DB
+        self.assertEqual(act['data']['sections'], ['antlers'])

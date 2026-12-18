@@ -4,7 +4,7 @@
 HUMAN: Lodge officers (anyone whose contact holds a current officer position), Board members and
 FRS users see the floor-approved budget for this lodge year, live: one bar per GL line, filled to
 the share already used (Spent + PO encumbered + Requested), with the amount remaining. Grouped by
-department; income lines show what has come in against what was budgeted. Read-only.
+section (Lounge, Kitchen, Antlers, House …); income lines show what has come in against what was budgeted. Read-only.
 
 AI: data is read with sudo() after _elks_budget_viewer() passes; the numbers come from
 elks.budget.line computes (actual_amount from elksfrs, encumbered/requested from elkspurchase),
@@ -15,6 +15,8 @@ import datetime
 from odoo import http
 from odoo.http import request
 from odoo.addons.portal.controllers.portal import CustomerPortal
+
+from ..models.budget_sections import SECTION_LABEL, elks_budget_row
 
 LIVE_STATES = ('floor_approved', 'submitted', 'board_approved')
 
@@ -39,24 +41,7 @@ def _current_budget(env):
     return Budget.search([('state', '!=', 'rejected')], order='fiscal_year_end desc', limit=1)
 
 
-def _row(line):
-    budget = line.amount or 0.0
-    income = line.account_type == 'income'
-    spent = line.actual_amount or 0.0
-    enc = 0.0 if income else (line.encumbered_amount or 0.0)
-    req = 0.0 if income else (line.requested_amount or 0.0)
-    used = spent + enc + req
-    pct = (used / budget * 100.0) if budget else (100.0 if used else 0.0)
-
-    def w(x):
-        return max(0.0, min(100.0, x / budget * 100.0)) if budget > 0 else 0.0
-    return {
-        'code': line.account_id.code or '', 'name': line.account_id.name or '', 'income': income,
-        'budget': budget, 'spent': spent, 'encumbered': enc, 'requested': req, 'used': used,
-        'remaining': budget - used, 'pct': pct,
-        'w_spent': w(spent), 'w_enc': min(w(enc), 100.0 - w(spent)), 'w_req': min(w(req), max(0.0, 100.0 - w(spent) - w(enc))),
-        'level': 'over' if pct > 100.0 else ('warn' if pct >= 90.0 else 'ok'),
-    }
+_row = elks_budget_row  # kept for callers/tests
 
 
 class ElksBudgetPortal(CustomerPortal):
@@ -64,37 +49,41 @@ class ElksBudgetPortal(CustomerPortal):
     def _prepare_home_portal_values(self, counters):
         values = super()._prepare_home_portal_values(counters)
         if 'budget_lines' in counters:
-            values['budget_lines'] = len(_current_budget(request.env).line_ids.filtered(lambda l: l.account_type != 'income' and l.amount)) \
+            values['budget_lines'] = len(_current_budget(request.env)[:1].line_ids.filtered(lambda l: l.account_type != 'income' and l.amount)) \
                 if _elks_budget_viewer(request.env.user) else 0
         return values
 
     @http.route(['/my/budget'], type='http', auth='user', website=True)
-    def elks_budget(self, dept=None, show='expense', **kw):
+    def elks_budget(self, section=None, show='expense', **kw):
         if not _elks_budget_viewer(request.env.user):
             return request.redirect('/my')
         budget = _current_budget(request.env)
-        groups, totals = {}, {'budget': 0.0, 'used': 0.0}
-        for line in budget.line_ids.sorted(lambda l: l.account_id.code or ''):
-            if not line.account_id or not (line.amount or line.actual_amount):
-                continue
-            r = _row(line)
-            if (show == 'income') != r['income']:
-                continue
-            d = line.department_id.name or 'Other'
-            groups.setdefault(d, {'name': d, 'rows': [], 'budget': 0.0, 'used': 0.0})
-            groups[d]['rows'].append(r)
-            groups[d]['budget'] += r['budget']
-            groups[d]['used'] += r['used']
-            totals['budget'] += r['budget']
-            totals['used'] += r['used']
-        depts = sorted(groups.values(), key=lambda g: -g['budget'])
-        for g in depts + [totals]:
-            g['pct'] = (g['used'] / g['budget'] * 100.0) if g['budget'] else 0.0
-            g['remaining'] = g['budget'] - g['used']
+        kind = 'income' if show == 'income' else 'expense'
+        rep = budget._elks_section_report(None, (kind,)) if budget else \
+            {kind: [], 'totals': {kind: {'budget': 0.0, 'used': 0.0, 'remaining': 0.0, 'pct': 0.0}}}
+        secs = rep[kind]
         values = self._prepare_portal_layout_values()
         values.update({
-            'budget': budget, 'depts': [g for g in depts if not dept or g['name'] == dept], 'all_depts': [g['name'] for g in depts],
-            'dept': dept, 'show': show, 'totals': totals, 'page_name': 'elks_budget',
-            'as_of': datetime.datetime.now().strftime('%b %d, %Y'),
+            'budget': budget, 'depts': [g for g in secs if not section or g['key'] == section],
+            'all_secs': [(g['key'], g['label']) for g in secs], 'section': section, 'show': kind,
+            'totals': rep['totals'][kind] if not section else next((g for g in secs if g['key'] == section), rep['totals'][kind]),
+            'cur': budget.currency_id or request.env.company.currency_id,
+            'page_name': 'elks_budget', 'as_of': datetime.datetime.now().strftime('%b %d, %Y'),
         })
         return request.render('elkspurchase.portal_elks_budget', values)
+
+    @http.route(['/my/budget/print'], type='http', auth='user', website=True)
+    def elks_budget_print(self, section=None, show=None, **kw):
+        """PDF of the Budget Report for the section shown (all sections when none), expenses + income"""
+        if not _elks_budget_viewer(request.env.user):
+            return request.redirect('/my')
+        budget = _current_budget(request.env)
+        if not budget:
+            return request.redirect('/my/budget')
+        kinds = ['income'] if show == 'income' else (['expense'] if show == 'expense' else ['expense', 'income'])
+        data = {'sections': [section] if section in SECTION_LABEL else [], 'kinds': kinds}
+        pdf, _t = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+            'elkspurchase.action_report_budget_sections', budget.ids, data=data)
+        name = 'Budget Report - %s%s.pdf' % (budget.name, (' - ' + SECTION_LABEL[section]) if section in SECTION_LABEL else '')
+        return request.make_response(pdf, headers=[('Content-Type', 'application/pdf'), ('Content-Length', len(pdf)),
+                                                   ('Content-Disposition', 'inline; filename="%s"' % name)])
